@@ -1,46 +1,53 @@
 # Loglens
 
 [![CI](https://github.com/trobukan/loglens/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trobukan/loglens/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/trobukan/loglens?style=flat-square&color=7985D2)](https://github.com/trobukan/loglens/releases/latest)
+[![Go version](https://img.shields.io/github/go-mod/go-version/trobukan/loglens?style=flat-square&color=7985D2)](https://github.com/trobukan/loglens/blob/main/go.mod)
 
-¿Qué rutas acumulan más errores HTTP? Loglens lee registros JSONL línea por línea,
-cuenta las respuestas por código de estado y muestra hasta cinco rutas con más
-respuestas 4xx y 5xx.
+Which routes return the most HTTP errors? Loglens reads JSONL logs and ranks
+the five routes with the most 4xx and 5xx responses.
 
-![Demo de Loglens: 100 solicitudes válidas, una línea inválida y siete errores en /orders](docs/demo.png)
+![Loglens terminal report in Spanish: 100 valid requests, one invalid line, and seven errors for /orders](docs/demo.png)
 
-## Usar un binario
+## Features
 
-Cuando haya una [versión publicada](https://github.com/trobukan/loglens/releases),
-descarga `checksums.txt` y el paquete de tu sistema: `linux` o `darwin` (macOS)
-en `.tar.gz`, o `windows` en `.zip`. Elige `amd64` para x86-64 o `arm64` para
-ARM de 64 bits, incluido Apple Silicon.
+- Read a file or pipe logs through standard input.
+- Count responses by HTTP status and rank routes by error count.
+- Count malformed lines separately and keep processing valid requests.
 
-Antes de descomprimir, compara el SHA-256 del paquete con su entrada en
-`checksums.txt`. Usa `sha256sum` en Linux, `shasum -a 256` en macOS o
-`Get-FileHash -Algorithm SHA256` en PowerShell, seguido del nombre del archivo.
+## Installation
 
-Desde la carpeta extraída, ejecuta `./loglens testdata/access.jsonl`
-o `.\loglens.exe testdata\access.jsonl` en PowerShell.
+Download an archive and `checksums.txt` from the [latest release](https://github.com/trobukan/loglens/releases/latest).
+Choose `linux` or `darwin` (macOS) for a `.tar.gz` archive, or `windows` for a
+`.zip` file. Use `amd64` for x86-64 or `arm64` for 64-bit ARM, including Apple Silicon.
 
-## Compilar y probar la demo
+Before extracting, compare the archive's SHA-256 digest with its entry in
+`checksums.txt`. Run `sha256sum` on Linux, `shasum -a 256` on macOS, or
+`Get-FileHash -Algorithm SHA256` in PowerShell, followed by the archive name.
 
-Necesitas Git y Go 1.27.5 o posterior.
+## Usage
+
+From the extracted directory, try the bundled sample:
 
 ```sh
-git clone https://github.com/trobukan/loglens.git
-cd loglens
-go build -o loglens .
-./loglens < testdata/access.jsonl
+./loglens testdata/access.jsonl
 ```
 
-El archivo incluye una línea dañada entre 100 solicitudes válidas. Loglens la
-cuenta y continúa leyendo. El informe muestra 72 respuestas con código 200,
-12 con 404 y 16 con 500.
+In PowerShell, run `.\loglens.exe testdata\access.jsonl`. The report is in
+Spanish. The sample includes 100 valid requests (72 HTTP 200, 12 HTTP 404
+and 16 HTTP 500) and one malformed line. `/orders` leads with seven errors.
 
-## Analizar tus registros
+To read from standard input, omit the filename or pass `-`:
 
-Cada línea debe contener un objeto JSON con `path` (texto no vacío) y `status`
-(entero entre 100 y 599). Los campos adicionales se ignoran.
+```sh
+./loglens < testdata/access.jsonl
+printf '%s\n' '{"path":"/orders","status":500}' | ./loglens -
+```
+
+## Input format
+
+Each line must contain a JSON object with a nonblank `path` string and an
+integer `status` from 100 to 599. Extra fields are ignored.
 
 ```jsonl
 {"path":"/orders","status":500}
@@ -48,30 +55,41 @@ Cada línea debe contener un objeto JSON con `path` (texto no vacío) y `status`
 {"path":"/orders","status":404}
 ```
 
-Puedes pasar la ruta del archivo o enviar los registros por la entrada estándar:
+## How it works
+
+Loglens uses only the Go standard library. `bufio.Scanner` reads one line at a
+time. Two maps count responses by status and errors by exact path. After the
+last line, Loglens sorts the error paths by count, breaking ties by path.
+
+For **B** input bytes and **K** distinct paths with errors, the scan takes
+O(B) time on average, followed by O(K log K) comparisons. Memory depends on
+the stored path strings, their counters and the line buffer. Repeated requests
+to the same paths reuse existing counters.
+
+## Limitations
+
+- Rankings use absolute counts. A high-traffic route can lead even with a low error rate.
+- `/orders` and `/orders?id=1` count as separate paths. Remove sensitive query parameters before sharing a report.
+- Keep each line below 1 MiB. Exceeding the scanner limit stops the entire analysis.
+
+## Development
+
+With Git and Go 1.27.5 or later:
 
 ```sh
-./loglens access.jsonl
-printf '%s\n' '{"path":"/orders","status":500}' | ./loglens
-```
-
-## Cómo interpretar el informe
-
-- Las rutas se ordenan por cantidad de errores, no por porcentaje de solicitudes fallidas. Los empates se resuelven por orden alfabético.
-- Loglens agrupa por el valor exacto de `path`. Por ejemplo, `/orders` y `/orders?id=1` se cuentan por separado. Si las consultas contienen datos sensibles, elimínalos antes de compartir el informe.
-- La memoria crece con la cantidad de rutas distintas con errores. Cada línea debe ocupar menos de 1 MiB; superar el límite del lector interrumpe el análisis.
-
-## Verificación local
-
-```sh
+git clone https://github.com/trobukan/loglens.git
+cd loglens
+go build -o loglens .
+./loglens < testdata/access.jsonl
 go vet ./...
 go test -race ./...
-go build ./...
 ```
 
-## Preparar una versión
+To test packaging locally with GoReleaser v2.20.7, run `goreleaser check`
+and `goreleaser release --snapshot --clean`. This replaces `dist/` without
+publishing. Pushing a stable `vX.Y.Z` tag triggers GitHub Actions to test
+the code and publish six archives, SHA-256 checksums and release notes.
 
-Con GoReleaser v2.20.7, ejecuta `goreleaser check` y
-`goreleaser release --snapshot --clean` para regenerar `dist/` sin publicar.
-Al subir un tag estable con formato `vX.Y.Z`, GitHub Actions ejecuta las
-pruebas y publica los seis paquetes, `checksums.txt` y las notas de GitHub.
+## License
+
+[MIT](LICENSE) © 2026 João Vitor
