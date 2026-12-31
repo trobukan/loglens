@@ -1,22 +1,56 @@
 # Loglens
 
-Analiza registros HTTP línea por línea y muestra las cinco rutas con más errores.
+[![CI](https://github.com/trobukan/loglens/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/trobukan/loglens/actions/workflows/ci.yml)
 
-Con Go 1.27.5, desde la raíz del proyecto:
+¿Qué rutas acumulan más errores HTTP? Loglens lee registros JSONL línea por línea,
+cuenta las respuestas por código de estado y muestra hasta cinco rutas con más
+respuestas 4xx y 5xx.
+
+![Demo de Loglens: 100 solicitudes válidas, una línea inválida y siete errores en /orders](docs/demo.png)
+
+## Probar la demo
+
+Necesitas Git y Go 1.27.5 o posterior.
 
 ```sh
+git clone https://github.com/trobukan/loglens.git
+cd loglens
 go build -o loglens .
 ./loglens < testdata/access.jsonl
-./loglens testdata/access.jsonl
 ```
 
-Ambos comandos deben mostrar 100 solicitudes válidas y una línea inválida.
-La ruta con más errores es `/orders`, con 7. Ejecuta `go test ./...` para comprobar el informe completo.
+El archivo incluye una línea dañada entre 100 solicitudes válidas. Loglens la
+cuenta y continúa leyendo. El informe muestra 72 respuestas con código 200,
+12 con 404 y 16 con 500.
 
-Cada línea debe contener un objeto JSON como `{"path":"/orders","status":500}`.
-`path` debe contener texto y `status` debe ser un entero de 100 a 599.
-Las líneas inválidas se cuentan y se omiten. Los errores incluyen 4xx y 5xx.
-Los empates se ordenan por ruta y se usa el valor exacto de `path`, incluidos los parámetros de consulta.
+## Analizar tus registros
 
-La memoria crece con la cantidad de rutas distintas con errores. Cada línea debe ocupar
-menos de 1 MiB; superar el límite del lector interrumpe el análisis.
+Cada línea debe contener un objeto JSON con `path` (texto no vacío) y `status`
+(entero entre 100 y 599). Los campos adicionales se ignoran.
+
+```jsonl
+{"path":"/orders","status":500}
+{"path":"/login","status":200}
+{"path":"/orders","status":404}
+```
+
+Puedes pasar la ruta del archivo o enviar los registros por la entrada estándar:
+
+```sh
+./loglens access.jsonl
+printf '%s\n' '{"path":"/orders","status":500}' | ./loglens
+```
+
+## Cómo interpretar el informe
+
+- Las rutas se ordenan por cantidad de errores, no por porcentaje de solicitudes fallidas. Los empates se resuelven por orden alfabético.
+- Loglens agrupa por el valor exacto de `path`. Por ejemplo, `/orders` y `/orders?id=1` se cuentan por separado. Si las consultas contienen datos sensibles, elimínalos antes de compartir el informe.
+- La memoria crece con la cantidad de rutas distintas con errores. Cada línea debe ocupar menos de 1 MiB; superar el límite del lector interrumpe el análisis.
+
+## Verificación local
+
+```sh
+go vet ./...
+go test -race ./...
+go build ./...
+```
