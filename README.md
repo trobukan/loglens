@@ -9,6 +9,18 @@ the five routes with the most 4xx and 5xx responses.
 
 ![Loglens terminal report in Spanish: 100 valid requests, one invalid line, and seven errors for /orders](docs/demo.png)
 
+## Real-world example: portfolio monitoring
+
+Loglens v0.1.0 analyzes HTTP checks against my [live portfolio](https://trobukan.pages.dev/).
+The checks request `/` and `/cv`, follow redirects, and record the final
+HTTP status for each route as JSONL. In the
+[first production run](https://github.com/trobukan/portfolio/actions/runs/53145228242),
+both routes returned HTTP 200.
+
+See the [monitoring workflow](https://github.com/trobukan/portfolio/blob/main/.github/workflows/monitor.yml)
+for how the workflow creates the JSONL and publishes the Loglens report in
+GitHub Actions. The report measures monitoring requests, not visitor traffic.
+
 ## Features
 
 - Read a file or pipe logs through standard input.
